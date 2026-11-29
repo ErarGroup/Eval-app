@@ -34,9 +34,11 @@ export default function Director() {
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editingText, setEditingText] = useState('');
 
-  // Archive multi-select & download state
+  // Archive multi-select, sort & download state
   const [selectedEvalIds, setSelectedEvalIds] = useState<number[]>([]);
   const [downloadingEvals, setDownloadingEvals] = useState(false);
+  const [sortField, setSortField] = useState<'team' | 'coach' | 'date' | null>(null);
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
 
   useEffect(() => {
     if (!auth) return; // Don't fetch unless logged in
@@ -233,6 +235,41 @@ export default function Director() {
     }
     setSavingTeam(false);
   };
+
+  const handleSort = (field: 'team' | 'coach' | 'date') => {
+    if (sortField !== field) {
+      setSortField(field);
+      setSortDirection(field === 'date' ? 'desc' : 'asc');
+    } else if ((field === 'date' && sortDirection === 'desc') || (field !== 'date' && sortDirection === 'asc')) {
+      setSortDirection(field === 'date' ? 'asc' : 'desc');
+    } else {
+      setSortField(null);
+      setSortDirection('asc');
+    }
+  };
+
+  const getSortIndicator = (field: 'team' | 'coach' | 'date') => {
+    if (sortField !== field) return '\u21C5';
+    return sortDirection === 'asc' ? '\u25B2' : '\u25BC';
+  };
+
+  const sortedEvaluations = [...evaluations].sort((a, b) => {
+    if (!sortField) return 0;
+    const dir = sortDirection === 'asc' ? 1 : -1;
+
+    if (sortField === 'date') {
+      const cmp = String(a.date || '').localeCompare(String(b.date || ''));
+      return cmp !== 0 ? cmp * dir : String(a.playerName || '').localeCompare(String(b.playerName || ''), undefined, { sensitivity: 'base' });
+    }
+
+    const valA = String(a[sortField] || '').trim();
+    const valB = String(b[sortField] || '').trim();
+    if (!valA && valB) return 1;
+    if (valA && !valB) return -1;
+    const cmp = valA.localeCompare(valB, undefined, { sensitivity: 'base' });
+    if (cmp !== 0) return cmp * dir;
+    return String(a.playerName || '').localeCompare(String(b.playerName || ''), undefined, { sensitivity: 'base' });
+  });
 
   const allSelected = evaluations.length > 0 && selectedEvalIds.length === evaluations.length;
   const someSelected = selectedEvalIds.length > 0 && selectedEvalIds.length < evaluations.length;
@@ -642,10 +679,28 @@ export default function Director() {
                         style={{ width: '17px', height: '17px', cursor: 'pointer', margin: 0 }}
                       />
                     </th>
-                    <th style={{ padding: '0.75rem' }}>Date</th>
+                    <th
+                      onClick={() => handleSort('date')}
+                      title="Sort by Date"
+                      style={{ padding: '0.75rem', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}
+                    >
+                      Date <span style={{ fontSize: '0.75rem', opacity: sortField === 'date' ? 1 : 0.4, marginLeft: '0.2rem' }}>{getSortIndicator('date')}</span>
+                    </th>
                     <th style={{ padding: '0.75rem' }}>Player</th>
-                    <th style={{ padding: '0.75rem' }}>Team</th>
-                    <th style={{ padding: '0.75rem' }}>Coach</th>
+                    <th
+                      onClick={() => handleSort('team')}
+                      title="Sort by Team"
+                      style={{ padding: '0.75rem', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', color: sortField === 'team' ? 'var(--primary-color)' : 'inherit' }}
+                    >
+                      Team <span style={{ fontSize: '0.75rem', opacity: sortField === 'team' ? 1 : 0.45, marginLeft: '0.2rem' }}>{getSortIndicator('team')}</span>
+                    </th>
+                    <th
+                      onClick={() => handleSort('coach')}
+                      title="Sort by Coach"
+                      style={{ padding: '0.75rem', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', color: sortField === 'coach' ? 'var(--primary-color)' : 'inherit' }}
+                    >
+                      Coach <span style={{ fontSize: '0.75rem', opacity: sortField === 'coach' ? 1 : 0.45, marginLeft: '0.2rem' }}>{getSortIndicator('coach')}</span>
+                    </th>
                     <th style={{ padding: '0.75rem' }}>Mindset</th>
                     <th style={{ padding: '0.75rem' }}>Physical</th>
                     <th style={{ padding: '0.75rem' }}>Technical</th>
@@ -654,7 +709,7 @@ export default function Director() {
                   </tr>
                 </thead>
                 <tbody>
-                  {evaluations.map((ev) => {
+                  {sortedEvaluations.map((ev) => {
                     const isChecked = selectedEvalIds.includes(ev.id);
                     return (
                       <tr
