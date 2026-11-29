@@ -34,6 +34,10 @@ export default function Director() {
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editingText, setEditingText] = useState('');
 
+  // Archive multi-select & download state
+  const [selectedEvalIds, setSelectedEvalIds] = useState<number[]>([]);
+  const [downloadingEvals, setDownloadingEvals] = useState(false);
+
   useEffect(() => {
     if (!auth) return; // Don't fetch unless logged in
 
@@ -228,6 +232,70 @@ export default function Director() {
       alert('Failed to update team targets.');
     }
     setSavingTeam(false);
+  };
+
+  const allSelected = evaluations.length > 0 && selectedEvalIds.length === evaluations.length;
+  const someSelected = selectedEvalIds.length > 0 && selectedEvalIds.length < evaluations.length;
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedEvalIds([]);
+    } else {
+      setSelectedEvalIds(evaluations.map(ev => ev.id));
+    }
+  };
+
+  const toggleSelectEval = (id: number) => {
+    setSelectedEvalIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const downloadEvaluations = async (mode: 'selected' | 'all' | number) => {
+    const payload =
+      mode === 'all'
+        ? { all: true }
+        : typeof mode === 'number'
+        ? { ids: [mode] }
+        : { ids: selectedEvalIds };
+
+    if (mode === 'selected' && selectedEvalIds.length === 0) {
+      alert('Please select at least one evaluation to download.');
+      return;
+    }
+
+    setDownloadingEvals(true);
+    try {
+      const response = await fetch('/api/evaluations/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || 'Download failed.');
+      }
+
+      const blob = await response.blob();
+      const disposition = response.headers.get('Content-Disposition') || '';
+      const match = disposition.match(/filename="?([^"]+)"?/i);
+      const isSingle = typeof mode === 'number' || (mode === 'selected' && selectedEvalIds.length === 1) || (mode === 'all' && evaluations.length === 1);
+      const filename = match ? match[1] : (isSingle ? 'DYSC_Evaluation.pdf' : 'DYSC_Evaluations.zip');
+
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err: any) {
+      console.error(err);
+      alert(err?.message || 'Failed to download evaluations.');
+    }
+    setDownloadingEvals(false);
   };
 
   const currentList = getCurrentList();
@@ -468,42 +536,175 @@ export default function Director() {
         {evaluations.length === 0 ? (
           <p>No evaluations submitted yet.</p>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '600px' }}>
-              <thead>
-                <tr style={{ borderBottom: '2px solid var(--border-color)' }}>
-                  <th style={{ padding: '0.75rem' }}>Date</th>
-                  <th style={{ padding: '0.75rem' }}>Player</th>
-                  <th style={{ padding: '0.75rem' }}>Team</th>
-                  <th style={{ padding: '0.75rem' }}>Coach</th>
-                  <th style={{ padding: '0.75rem' }}>Mindset</th>
-                  <th style={{ padding: '0.75rem' }}>Physical</th>
-                  <th style={{ padding: '0.75rem' }}>Technical</th>
-                  <th style={{ padding: '0.75rem' }}>Tactical</th>
-                  <th style={{ padding: '0.75rem' }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {evaluations.map((ev) => (
-                  <tr key={ev.id} style={{ borderBottom: '1px solid var(--border-color)', opacity: 0.9 }}>
-                    <td style={{ padding: '0.75rem' }}>{ev.date}</td>
-                    <td style={{ padding: '0.75rem', fontWeight: 'bold' }}>{ev.playerName}</td>
-                    <td style={{ padding: '0.75rem' }}>{ev.team}</td>
-                    <td style={{ padding: '0.75rem' }}>{ev.coach || '\u2014'}</td>
-                    <td style={{ padding: '0.75rem', color: ev.mindsetAvg >= targets.mindsetAvg ? 'var(--score-4)' : 'var(--score-2)' }}>{ev.mindsetAvg.toFixed(1)}</td>
-                    <td style={{ padding: '0.75rem', color: ev.physicalAvg >= targets.physicalAvg ? 'var(--score-4)' : 'var(--score-2)' }}>{ev.physicalAvg.toFixed(1)}</td>
-                    <td style={{ padding: '0.75rem', color: ev.technicalAvg >= targets.technicalAvg ? 'var(--score-4)' : 'var(--score-2)' }}>{ev.technicalAvg.toFixed(1)}</td>
-                    <td style={{ padding: '0.75rem', color: ev.tacticalAvg >= targets.tacticalAvg ? 'var(--score-4)' : 'var(--score-2)' }}>{ev.tacticalAvg.toFixed(1)}</td>
-                    <td style={{ padding: '0.75rem' }}>
-                      <Link to={`/print/${ev.id}`} className="rating-btn active-4" style={{ padding: '0.25rem 0.75rem', fontSize: '0.85rem', textDecoration: 'none' }}>
-                        Print
-                      </Link>
-                    </td>
+          <>
+            <div style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.75rem',
+              marginBottom: '1rem',
+              padding: '0.75rem 1rem',
+              borderRadius: '8px',
+              background: 'rgba(0, 0, 0, 0.03)',
+              border: '1px solid var(--border-color)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>
+                  {selectedEvalIds.length > 0
+                    ? `${selectedEvalIds.length} of ${evaluations.length} selected`
+                    : `${evaluations.length} archived ${evaluations.length === 1 ? 'document' : 'documents'}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleSelectAll}
+                  style={{
+                    background: 'transparent',
+                    border: '1px solid var(--border-color)',
+                    color: 'var(--text-color)',
+                    borderRadius: '6px',
+                    padding: '0.3rem 0.7rem',
+                    cursor: 'pointer',
+                    fontSize: '0.82rem',
+                    fontWeight: 600
+                  }}
+                >
+                  {allSelected ? 'Clear Selection' : 'Select All'}
+                </button>
+                {selectedEvalIds.length > 0 && !allSelected && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEvalIds([])}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: 'var(--text-color)',
+                      opacity: 0.7,
+                      cursor: 'pointer',
+                      fontSize: '0.82rem',
+                      textDecoration: 'underline'
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={selectedEvalIds.length === 0 || downloadingEvals}
+                  onClick={() => downloadEvaluations('selected')}
+                  className="rating-btn active-3"
+                  style={{
+                    flex: 'none',
+                    padding: '0.45rem 0.9rem',
+                    fontSize: '0.85rem',
+                    opacity: selectedEvalIds.length === 0 || downloadingEvals ? 0.45 : 1,
+                    cursor: selectedEvalIds.length === 0 || downloadingEvals ? 'not-allowed' : 'pointer'
+                  }}
+                >
+                  {downloadingEvals
+                    ? 'Preparing Download...'
+                    : selectedEvalIds.length === 1
+                    ? 'Download Selected (1 PDF)'
+                    : `Download Selected (${selectedEvalIds.length}${selectedEvalIds.length > 1 ? ' ZIP' : ''})`}
+                </button>
+                <button
+                  type="button"
+                  disabled={downloadingEvals}
+                  onClick={() => downloadEvaluations('all')}
+                  className="rating-btn active-4"
+                  style={{
+                    flex: 'none',
+                    padding: '0.45rem 0.9rem',
+                    fontSize: '0.85rem',
+                    opacity: downloadingEvals ? 0.5 : 1,
+                    cursor: downloadingEvals ? 'not-allowed' : 'pointer'
+                  }}
+                >
+                  {downloadingEvals ? 'Preparing...' : `Download All (${evaluations.length})`}
+                </button>
+              </div>
+            </div>
+
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '720px' }}>
+                <thead>
+                  <tr style={{ borderBottom: '2px solid var(--border-color)' }}>
+                    <th style={{ padding: '0.75rem', width: '40px', textAlign: 'center' }}>
+                      <input
+                        type="checkbox"
+                        aria-label="Select all archived evaluations"
+                        checked={allSelected}
+                        ref={el => { if (el) el.indeterminate = someSelected; }}
+                        onChange={toggleSelectAll}
+                        style={{ width: '17px', height: '17px', cursor: 'pointer', margin: 0 }}
+                      />
+                    </th>
+                    <th style={{ padding: '0.75rem' }}>Date</th>
+                    <th style={{ padding: '0.75rem' }}>Player</th>
+                    <th style={{ padding: '0.75rem' }}>Team</th>
+                    <th style={{ padding: '0.75rem' }}>Coach</th>
+                    <th style={{ padding: '0.75rem' }}>Mindset</th>
+                    <th style={{ padding: '0.75rem' }}>Physical</th>
+                    <th style={{ padding: '0.75rem' }}>Technical</th>
+                    <th style={{ padding: '0.75rem' }}>Tactical</th>
+                    <th style={{ padding: '0.75rem' }}>Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {evaluations.map((ev) => {
+                    const isChecked = selectedEvalIds.includes(ev.id);
+                    return (
+                      <tr
+                        key={ev.id}
+                        style={{
+                          borderBottom: '1px solid var(--border-color)',
+                          opacity: 0.95,
+                          background: isChecked ? 'rgba(59, 130, 246, 0.08)' : 'transparent'
+                        }}
+                      >
+                        <td style={{ padding: '0.75rem', textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select evaluation for ${ev.playerName}`}
+                            checked={isChecked}
+                            onChange={() => toggleSelectEval(ev.id)}
+                            style={{ width: '17px', height: '17px', cursor: 'pointer', margin: 0 }}
+                          />
+                        </td>
+                        <td style={{ padding: '0.75rem' }}>{ev.date}</td>
+                        <td style={{ padding: '0.75rem', fontWeight: 'bold' }}>{ev.playerName}</td>
+                        <td style={{ padding: '0.75rem' }}>{ev.team}</td>
+                        <td style={{ padding: '0.75rem' }}>{ev.coach || '\u2014'}</td>
+                        <td style={{ padding: '0.75rem', color: ev.mindsetAvg >= targets.mindsetAvg ? 'var(--score-4)' : 'var(--score-2)' }}>{ev.mindsetAvg.toFixed(1)}</td>
+                        <td style={{ padding: '0.75rem', color: ev.physicalAvg >= targets.physicalAvg ? 'var(--score-4)' : 'var(--score-2)' }}>{ev.physicalAvg.toFixed(1)}</td>
+                        <td style={{ padding: '0.75rem', color: ev.technicalAvg >= targets.technicalAvg ? 'var(--score-4)' : 'var(--score-2)' }}>{ev.technicalAvg.toFixed(1)}</td>
+                        <td style={{ padding: '0.75rem', color: ev.tacticalAvg >= targets.tacticalAvg ? 'var(--score-4)' : 'var(--score-2)' }}>{ev.tacticalAvg.toFixed(1)}</td>
+                        <td style={{ padding: '0.75rem' }}>
+                          <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              disabled={downloadingEvals}
+                              onClick={() => downloadEvaluations(ev.id)}
+                              className="rating-btn active-3"
+                              style={{ flex: 'none', padding: '0.25rem 0.65rem', fontSize: '0.82rem' }}
+                            >
+                              Download
+                            </button>
+                            <Link to={`/print/${ev.id}`} className="rating-btn active-4" style={{ flex: 'none', padding: '0.25rem 0.65rem', fontSize: '0.82rem', textDecoration: 'none' }}>
+                              Print
+                            </Link>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>
