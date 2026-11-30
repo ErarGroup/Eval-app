@@ -34,9 +34,10 @@ export default function Director() {
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editingText, setEditingText] = useState('');
 
-  // Archive multi-select, sort & download state
+  // Archive multi-select, sort, download & delete state
   const [selectedEvalIds, setSelectedEvalIds] = useState<number[]>([]);
   const [downloadingEvals, setDownloadingEvals] = useState(false);
+  const [deletingEvals, setDeletingEvals] = useState(false);
   const [sortField, setSortField] = useState<'team' | 'coach' | 'date' | null>(null);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
 
@@ -333,6 +334,57 @@ export default function Director() {
       alert(err?.message || 'Failed to download evaluations.');
     }
     setDownloadingEvals(false);
+  };
+
+  const deleteSingleEvaluation = async (ev: any) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to permanently delete the evaluation for "${ev.playerName}" (${ev.date})? This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setDeletingEvals(true);
+    try {
+      const response = await fetch(`/api/evaluations/${ev.id}`, { method: 'DELETE' });
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to delete evaluation.');
+      }
+      setEvaluations(prev => prev.filter(item => item.id !== ev.id));
+      setSelectedEvalIds(prev => prev.filter(id => id !== ev.id));
+    } catch (err: any) {
+      console.error(err);
+      alert(err?.message || 'Failed to delete evaluation.');
+    }
+    setDeletingEvals(false);
+  };
+
+  const deleteSelectedEvaluations = async () => {
+    if (selectedEvalIds.length === 0) return;
+    const count = selectedEvalIds.length;
+    const confirmed = window.confirm(
+      `Are you sure you want to permanently delete ${count} selected ${count === 1 ? 'evaluation' : 'evaluations'}? This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setDeletingEvals(true);
+    try {
+      const response = await fetch('/api/evaluations/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: selectedEvalIds })
+      });
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to delete selected evaluations.');
+      }
+      const deletedSet = new Set(selectedEvalIds);
+      setEvaluations(prev => prev.filter(item => !deletedSet.has(item.id)));
+      setSelectedEvalIds([]);
+    } catch (err: any) {
+      console.error(err);
+      alert(err?.message || 'Failed to delete selected evaluations.');
+    }
+    setDeletingEvals(false);
   };
 
   const currentList = getCurrentList();
@@ -649,19 +701,40 @@ export default function Director() {
                 </button>
                 <button
                   type="button"
-                  disabled={downloadingEvals}
+                  disabled={downloadingEvals || deletingEvals}
                   onClick={() => downloadEvaluations('all')}
                   className="rating-btn active-4"
                   style={{
                     flex: 'none',
                     padding: '0.45rem 0.9rem',
                     fontSize: '0.85rem',
-                    opacity: downloadingEvals ? 0.5 : 1,
-                    cursor: downloadingEvals ? 'not-allowed' : 'pointer'
+                    opacity: downloadingEvals || deletingEvals ? 0.5 : 1,
+                    cursor: downloadingEvals || deletingEvals ? 'not-allowed' : 'pointer'
                   }}
                 >
                   {downloadingEvals ? 'Preparing...' : `Download All (${evaluations.length})`}
                 </button>
+                {selectedEvalIds.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={deletingEvals || downloadingEvals}
+                    onClick={deleteSelectedEvaluations}
+                    style={{
+                      flex: 'none',
+                      padding: '0.45rem 0.9rem',
+                      fontSize: '0.85rem',
+                      fontWeight: 700,
+                      borderRadius: '6px',
+                      background: 'rgba(239, 68, 68, 0.12)',
+                      border: '1px solid rgba(239, 68, 68, 0.45)',
+                      color: 'var(--score-1)',
+                      opacity: deletingEvals || downloadingEvals ? 0.5 : 1,
+                      cursor: deletingEvals || downloadingEvals ? 'not-allowed' : 'pointer'
+                    }}
+                  >
+                    {deletingEvals ? 'Deleting...' : `Delete Selected (${selectedEvalIds.length})`}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -741,7 +814,7 @@ export default function Director() {
                           <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
                             <button
                               type="button"
-                              disabled={downloadingEvals}
+                              disabled={downloadingEvals || deletingEvals}
                               onClick={() => downloadEvaluations(ev.id)}
                               className="rating-btn active-3"
                               style={{ flex: 'none', padding: '0.25rem 0.65rem', fontSize: '0.82rem' }}
@@ -751,6 +824,25 @@ export default function Director() {
                             <Link to={`/print/${ev.id}`} className="rating-btn active-4" style={{ flex: 'none', padding: '0.25rem 0.65rem', fontSize: '0.82rem', textDecoration: 'none' }}>
                               Print
                             </Link>
+                            <button
+                              type="button"
+                              disabled={deletingEvals || downloadingEvals}
+                              onClick={() => deleteSingleEvaluation(ev)}
+                              style={{
+                                flex: 'none',
+                                padding: '0.25rem 0.65rem',
+                                fontSize: '0.82rem',
+                                fontWeight: 600,
+                                borderRadius: '6px',
+                                background: 'rgba(239, 68, 68, 0.1)',
+                                border: '1px solid rgba(239, 68, 68, 0.35)',
+                                color: 'var(--score-1)',
+                                cursor: deletingEvals || downloadingEvals ? 'not-allowed' : 'pointer',
+                                opacity: deletingEvals || downloadingEvals ? 0.5 : 1
+                              }}
+                            >
+                              Delete
+                            </button>
                           </div>
                         </td>
                       </tr>

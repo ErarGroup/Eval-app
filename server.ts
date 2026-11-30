@@ -145,6 +145,37 @@ app.get('/api/evaluations/:id', async (req, res) => {
   }
 });
 
+app.delete('/api/evaluations/:id', async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: 'Invalid evaluation ID.' });
+    await prisma.evaluation.delete({ where: { id } });
+    res.json({ success: true, deletedId: id });
+  } catch (error: any) {
+    if (error?.code === 'P2025') return res.status(404).json({ error: 'Evaluation not found.' });
+    console.error('Delete Evaluation Error:', error);
+    res.status(500).json({ error: 'Failed to delete evaluation.' });
+  }
+});
+
+app.post('/api/evaluations/delete', async (req, res) => {
+  try {
+    const { ids } = req.body || {};
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'Please select at least one evaluation to delete.' });
+    }
+    const numericIds = ids.map((n: any) => parseInt(String(n), 10)).filter((n: number) => !isNaN(n));
+    if (numericIds.length === 0) {
+      return res.status(400).json({ error: 'No valid evaluation IDs provided.' });
+    }
+    const result = await prisma.evaluation.deleteMany({ where: { id: { in: numericIds } } });
+    res.json({ success: true, deletedCount: result.count });
+  } catch (error) {
+    console.error('Bulk Delete Evaluations Error:', error);
+    res.status(500).json({ error: 'Failed to delete selected evaluations.' });
+  }
+});
+
 app.get('/api/targets', async (req, res) => {
   try {
     let target = await prisma.clubTarget.findUnique({ where: { id: 1 } });
