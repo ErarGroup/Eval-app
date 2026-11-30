@@ -41,7 +41,7 @@ const GOOGLE_SHEET_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ
 
 async function syncRoster() {
   try {
-    const response = await fetch(GOOGLE_SHEET_CSV_URL);
+    const response = await fetch(`${GOOGLE_SHEET_CSV_URL}&_t=${Date.now()}`, { cache: 'no-store' });
     const arrayBuffer = await response.arrayBuffer();
     const workbook = xlsx.read(arrayBuffer, { type: 'buffer' });
     const sheet = workbook.Sheets[workbook.SheetNames[0]];
@@ -72,7 +72,7 @@ async function syncRoster() {
     // Deduplicate
     cache = parsedRoster.filter((value, index, self) => 
       index === self.findIndex((t) => (
-        t.name === value.name && t.team === value.team
+        t.name === value.name && t.team === value.team && t.program === value.program && t.age === value.age
       ))
     );
 
@@ -88,6 +88,16 @@ setInterval(syncRoster, 1000 * 60 * 60); // Auto-refreshes roster every hour beh
 
 app.get('/api/roster', (req, res) => {
   res.json(cache);
+});
+
+app.post('/api/roster/refresh', async (req, res) => {
+  try {
+    await syncRoster();
+    res.json({ success: true, count: cache.length, roster: cache });
+  } catch (error) {
+    console.error('Manual Roster Refresh Error:', error);
+    res.status(500).json({ error: 'Failed to refresh roster.' });
+  }
 });
 
 app.post('/api/evaluations', async (req, res) => {

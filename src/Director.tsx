@@ -38,6 +38,7 @@ export default function Director() {
   const [selectedEvalIds, setSelectedEvalIds] = useState<number[]>([]);
   const [downloadingEvals, setDownloadingEvals] = useState(false);
   const [deletingEvals, setDeletingEvals] = useState(false);
+  const [refreshingRoster, setRefreshingRoster] = useState(false);
   const [sortField, setSortField] = useState<'team' | 'coach' | 'date' | null>(null);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
 
@@ -387,6 +388,21 @@ export default function Director() {
     setDeletingEvals(false);
   };
 
+  const refreshRosterNow = async () => {
+    setRefreshingRoster(true);
+    try {
+      const response = await fetch('/api/roster/refresh', { method: 'POST' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Failed to refresh roster.');
+      if (data.roster) setRoster(data.roster);
+      alert(`Roster synced from Google Sheets! ${data.count} active players loaded.`);
+    } catch (err: any) {
+      console.error(err);
+      alert(err?.message || 'Failed to refresh roster.');
+    }
+    setRefreshingRoster(false);
+  };
+
   const currentList = getCurrentList();
 
   return (
@@ -394,9 +410,20 @@ export default function Director() {
       <header className="header" style={{ marginBottom: '2rem' }}>
         <h1>Director <span className="gradient-text">Dashboard</span></h1>
         <p>Global Statistics, Baselines &amp; Past Evaluations Archive</p>
-        <Link to="/" className="rating-btn" style={{ display: 'inline-block', marginTop: '1rem', padding: '0.5rem 1rem', textDecoration: 'none' }}>
-           Back to Form
-        </Link>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', marginTop: '1rem', flexWrap: 'wrap' }}>
+          <Link to="/" className="rating-btn" style={{ flex: 'none', display: 'inline-block', padding: '0.5rem 1rem', textDecoration: 'none' }}>
+            Back to Form
+          </Link>
+          <button
+            type="button"
+            disabled={refreshingRoster}
+            onClick={refreshRosterNow}
+            className="rating-btn active-3"
+            style={{ flex: 'none', padding: '0.5rem 1rem', opacity: refreshingRoster ? 0.6 : 1, cursor: refreshingRoster ? 'wait' : 'pointer' }}
+          >
+            {refreshingRoster ? 'Refreshing Roster...' : 'Refresh Roster from Google Sheet'}
+          </button>
+        </div>
       </header>
 
       <div className="card summary-card animate-slide-in">
